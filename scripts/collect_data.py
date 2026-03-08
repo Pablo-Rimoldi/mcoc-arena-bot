@@ -1,4 +1,3 @@
-# Data collection script
 from src.data_collection.data_collector import MCOCDataCollector
 import time
 
@@ -10,7 +9,7 @@ try:
     print(f"Saving to: {collector.get_output_dir()}")
     print("Press W, A, S, D, SPACE while testing...")
     collector.start()
-    time.sleep(30000)  # Run for 10 seconds
+    time.sleep(30000)
     collector.stop()
     print("Test completed!")
 

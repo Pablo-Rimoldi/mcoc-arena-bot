@@ -1,1 +1,0 @@
-# Tests for vision module

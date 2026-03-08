@@ -1,18 +1,18 @@
 # MCOC Arena Bot - Action Predictor
 
-Un sistema di intelligenza artificiale per predire le azioni nel gioco Marvel Contest of Champions (MCOC) utilizzando reti neurali convoluzionali (CNN) e ricorrenti (RNN).
+An artificial intelligence system to predict actions in the game Marvel Contest of Champions (MCOC) using convolutional neural networks (CNN) and recurrent neural networks (RNN).
 
-## 🧠 Architettura del Modello
+## 🧠 Model Architecture
 
-Il sistema utilizza un'architettura **CNN + RNN** per predire 5 azioni possibili:
+The system uses a **CNN + RNN** architecture to predict 5 possible actions:
 
 - `light_attack` (a)
-- `special` (s) 
+- `special` (s)
 - `block` (d)
 - `evade` (w)
 - `medium_attack` (space)
 
-### Struttura del Modello
+### Model Structure
 
 ```
 [Frame_1] [Frame_2] ... [Frame_10]
@@ -28,146 +28,146 @@ Il sistema utilizza un'architettura **CNN + RNN** per predire 5 azioni possibili
            [Predicted Action]
 ```
 
-**Caratteristiche:**
-- **Input**: Sequenze di 10 frame (2.5 secondi a 4 FPS)
-- **CNN**: MobileNetV2 preaddestrato per estrazione feature
-- **RNN**: GRU a 2 layer per apprendimento temporale
-- **Output**: Predizione ogni 200-250ms su 5 classi
+**Features:**
+- **Input**: Sequences of 10 frames (2.5 seconds at 4 FPS)
+- **CNN**: Pre-trained MobileNetV2 for feature extraction
+- **RNN**: 2-layer GRU for temporal learning
+- **Output**: Prediction every 200–250ms over 5 classes
 
-## 📁 Struttura del Progetto
+## 📁 Project Structure
 
 ```
 mcoc-arena-bot/
 ├── assets/
-│   ├── config/           # Configurazioni del gioco
+│   ├── config/           # Game configurations
 │   └── data/
-│       └── raw/          # Screenshot numerati con label
-├── models/               # Modelli addestrati
-├── results/              # Risultati e grafici
+│       └── raw/          # Numbered screenshots with labels
+├── models/               # Trained models
+├── results/              # Results and plots
 ├── scripts/
-│   ├── train_model.py    # Training del modello
-│   ├── inference.py      # Inferenza in tempo reale
-│   └── test_model.py     # Test e analisi
-└── requirements.txt      # Dipendenze Python
+│   ├── train_model.py    # Model training
+│   ├── inference.py      # Real-time inference
+│   └── test_model.py     # Testing and analysis
+└── requirements.txt      # Python dependencies
 ```
 
-## 🚀 Installazione
+## 🚀 Installation
 
-1. **Clona il repository:**
+1. **Clone the repository:**
 ```bash
 git clone <repository-url>
 cd mcoc-arena-bot
 ```
 
-2. **Installa le dipendenze:**
+2. **Install dependencies:**
 ```bash
 pip install -r requirements.txt
 ```
 
-3. **Prepara i dati:**
-   - Metti i tuoi screenshot in `assets/data/raw/`
-   - I file devono essere numerati sequenzialmente (es. `003631_a.png`)
-   - La label è nel nome del file dopo l'underscore
+3. **Prepare the data:**
+   - Place your screenshots in `assets/data/raw/`
+   - Files must be numbered sequentially (e.g. `003631_a.png`)
+   - The label is in the filename after the underscore
 
-## 🎯 Utilizzo
+## 🎯 Usage
 
-### 1. Training del Modello
+### 1. Model Training
 
 ```bash
 cd scripts
 python train_model.py
 ```
 
-**Parametri configurabili in `train_model.py`:**
-- `SEQUENCE_LENGTH`: Lunghezza sequenza (default: 10)
-- `BATCH_SIZE`: Dimensione batch (default: 16)
+**Configurable parameters in `train_model.py`:**
+- `SEQUENCE_LENGTH`: Sequence length (default: 10)
+- `BATCH_SIZE`: Batch size (default: 16)
 - `LEARNING_RATE`: Learning rate (default: 1e-4)
-- `NUM_EPOCHS`: Numero epoche (default: 30)
+- `NUM_EPOCHS`: Number of epochs (default: 30)
 
 **Output:**
-- Modello salvato in `models/best_model.pth`
-- Grafici di training in `results/`
-- Report delle performance
+- Model saved to `models/best_model.pth`
+- Training plots in `results/`
+- Performance report
 
-### 2. Test del Modello
+### 2. Model Testing
 
 ```bash
 python test_model.py
 ```
 
-Analizza:
-- Distribuzione delle classi nei dati
-- Performance del modello
-- Predizioni temporali
+Analyzes:
+- Class distribution in the data
+- Model performance
+- Temporal predictions
 
-### 3. Inferenza in Tempo Reale
+### 3. Real-Time Inference
 
-#### Da Webcam:
+#### From webcam:
 ```bash
 python inference.py --mode camera
 ```
 
-#### Da Video:
+#### From video:
 ```bash
 python inference.py --mode video --source video.mp4
 ```
 
-#### Da Screenshot:
+#### From screenshots:
 ```bash
 python inference.py --mode screenshots --screenshot_dir assets/data/raw
 ```
 
-**Controlli:**
-- `q`: Esci
-- `s`: Salva frame corrente
+**Controls:**
+- `q`: Quit
+- `s`: Save current frame
 
-## 📊 Risultati
+## 📊 Results
 
-Il sistema genera automaticamente:
+The system automatically generates:
 
-1. **Grafici di Training:**
-   - Loss e accuracy nel tempo
+1. **Training Plots:**
+   - Loss and accuracy over time
    - Confusion matrix
 
-2. **Analisi Dati:**
-   - Distribuzione delle classi
-   - Performance per classe
+2. **Data Analysis:**
+   - Class distribution
+   - Per-class performance
 
-3. **Predizioni Temporali:**
-   - Sequenze di azioni nel tempo
+3. **Temporal Predictions:**
+   - Action sequences over time
    - Confidence scores
 
-## 🔧 Configurazione Avanzata
+## 🔧 Advanced Configuration
 
-### Modifica Architettura
+### Modifying the Architecture
 
-In `train_model.py`, puoi modificare:
+In `train_model.py`, you can change:
 
 ```python
 class Config:
-    SEQUENCE_LENGTH = 10      # Lunghezza sequenza
-    FEATURE_DIM = 256         # Dimensioni feature CNN
-    HIDDEN_SIZE = 128         # Dimensioni hidden GRU
-    DROPOUT_RATE = 0.3        # Dropout per regolarizzazione
+    SEQUENCE_LENGTH = 10      # Sequence length
+    FEATURE_DIM = 256         # CNN feature dimensions
+    HIDDEN_SIZE = 128         # GRU hidden size
+    DROPOUT_RATE = 0.3        # Dropout for regularization
 ```
 
-### Cambiare Backbone CNN
+### Changing the CNN Backbone
 
 ```python
 # In MCOCActionPredictor.__init__()
-self.cnn = models.efficientnet_b0(pretrained=True)  # Invece di MobileNetV2
+self.cnn = models.efficientnet_b0(pretrained=True)  # Instead of MobileNetV2
 ```
 
-### Usare TCN invece di GRU
+### Using TCN instead of GRU
 
 ```python
-# Sostituisci GRU con TCN per convoluzioni temporali
+# Replace GRU with TCN for temporal convolutions
 self.tcn = TemporalConvNet(...)
 ```
 
-## 🎮 Integrazione con il Bot
+## 🎮 Bot Integration
 
-Il modello addestrato può essere integrato nel bot esistente:
+The trained model can be integrated into the existing bot:
 
 ```python
 from scripts.inference import MCOCPredictor
@@ -176,54 +176,54 @@ predictor = MCOCPredictor("models/best_model.pth")
 action, confidence = predictor.predict_action(frame)
 ```
 
-## 📈 Performance Tipiche
+## 📈 Typical Performance
 
-Con dati ben bilanciati:
-- **Accuracy**: 85-95%
-- **FPS**: 4-5 (inferenza)
-- **Latency**: 200-250ms per predizione
+With well-balanced data:
+- **Accuracy**: 85–95%
+- **FPS**: 4–5 (inference)
+- **Latency**: 200–250ms per prediction
 
 ## 🛠️ Troubleshooting
 
-### Problemi Comuni:
+### Common Issues
 
 1. **CUDA out of memory:**
-   - Riduci `BATCH_SIZE`
-   - Usa `feature_dim` più piccolo
+   - Reduce `BATCH_SIZE`
+   - Use a smaller `feature_dim`
 
 2. **Overfitting:**
-   - Aumenta `DROPOUT_RATE`
-   - Aggiungi data augmentation
+   - Increase `DROPOUT_RATE`
+   - Add data augmentation
 
-3. **Basse performance:**
-   - Verifica bilanciamento classi
-   - Aumenta `SEQUENCE_LENGTH`
-   - Usa più dati di training
+3. **Low performance:**
+   - Check class balance
+   - Increase `SEQUENCE_LENGTH`
+   - Use more training data
 
-### Debug:
+### Debug
 
 ```bash
-# Test rapido su pochi dati
+# Quick test on a small subset
 python test_model.py
 
-# Verifica distribuzione classi
+# Check class distribution
 python -c "from scripts.test_model import analyze_data_distribution; analyze_data_distribution()"
 ```
 
-## 🤝 Contribuire
+## 🤝 Contributing
 
-1. Fork il progetto
-2. Crea un branch per la feature
-3. Commit le modifiche
-4. Push al branch
-5. Crea una Pull Request
+1. Fork the project
+2. Create a branch for your feature
+3. Commit your changes
+4. Push to the branch
+5. Open a Pull Request
 
-## 📄 Licenza
+## 📄 License
 
-Questo progetto è sotto licenza MIT. Vedi `LICENSE` per dettagli.
+This project is licensed under the MIT License. See `LICENSE` for details.
 
-## 🙏 Ringraziamenti
+## 🙏 Acknowledgments
 
-- PyTorch per il framework di deep learning
-- OpenCV per la computer vision
-- La community MCOC per i dati di training
+- PyTorch for the deep learning framework
+- OpenCV for computer vision
+- The MCOC community for training data
