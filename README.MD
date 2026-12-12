@@ -84,7 +84,7 @@ Several directions were explored in parallel (code and logs in `experiments/`). 
 | Fine-tuning a CNN end to end, calibrated decisions (`D_finetune`) | MobileNetV2 with the last blocks trained: ensemble 0.58 / 0.52, comparable to the frozen encoders but 3× the inference cost. Its **calibration + abstention** ideas are used. |
 | NitroGen (NVIDIA game-playing foundation model) encoder (`E1_nitrogen`) | SigLIP2 mid-layer features ≈ DINOv2 (≈0.47 F1, 2 seeds); heavy (1.9 GB) and non-commercial licence. Not adopted. |
 | "Jev-like" decision models, Kev-0.8B (`F_kev`) | Not feasible on CPU (3–5 s per frame) and zero-shot accuracy 0.07: text-trained. Not adopted. |
-| Game VLA features (`E2_vla`) | See `experiments/E2_vla/results.jsonl` (partial, single seed at the time of writing). |
+| Vision tower of a game VLA, GameScaling-0.8B-S3 (`E2_vla`, 128 px) | With motion: test 0.613 acc / 0.530 F1 (3 seeds), without 0.598 / 0.483; validation F1 equal to DINOv2+CLIP (0.57). Within noise, needs `transformers` ≥ 5.17 (conflicts with the rest) and adds ≈0.17 s/frame: not adopted, but worth revisiting on a GPU at higher resolution. |
 | Using the action history / combos (`B_history`) | Inconclusive (CPU-bound). On the *true* history, n-gram models add only ≈2 points over "repeat the previous key", and a causal HMM filter on top of the model did not help. |
 
 ### Ideas to improve it
