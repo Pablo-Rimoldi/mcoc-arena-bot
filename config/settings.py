@@ -51,10 +51,15 @@ class Config:
     START_TOKEN_IDX: int = len(LABEL_MAPPING)   # "no/unknown previous action"
 
     # ---- Model -----------------------------------------------------------
-    IMAGE_SIZE: int = 128
     SEQUENCE_LENGTH: int = 10             # frames per window (2.5 s at 4 FPS)
-    POOL_GRID: int = 2                    # backbone map pooled to GRIDxGRID: keeps *where* things are
-    BACKBONE_DIM: int = 1280 * POOL_GRID * POOL_GRID
+    # Frozen pretrained encoders (see src/ml/encoders.py). Features per frame:
+    # patch map pooled to POOL_GRID x POOL_GRID (keeps *where* things are) + global token.
+    ENCODERS = ('dinov2s', 'clip_b32')
+    POOL_GRID: int = 2
+    USE_MOTION: bool = True               # also feed feature(t) - feature(t-1)
+    # 384*(4+1) + 768*(4+1) = 5760 per frame, x2 with motion
+    BACKBONE_DIM: int = (384 + 768) * (POOL_GRID * POOL_GRID + 1) * (2 if USE_MOTION else 1)
+    N_SEEDS: int = 5                      # size of the final ensemble
     INPUT_DROPOUT: float = 0.3            # on backbone features (fights overfitting)
     FEATURE_DIM: int = 256
     HIDDEN_SIZE: int = 128
@@ -80,9 +85,9 @@ class Config:
     @classmethod
     def model_dict(cls) -> dict:
         """Hyper-parameters needed to rebuild the model from a checkpoint."""
-        keys = ['BACKBONE_DIM', 'POOL_GRID', 'INPUT_DROPOUT', 'FEATURE_DIM', 'HIDDEN_SIZE', 'NUM_LAYERS',
+        keys = ['BACKBONE_DIM', 'POOL_GRID', 'ENCODERS', 'USE_MOTION', 'INPUT_DROPOUT', 'FEATURE_DIM', 'HIDDEN_SIZE', 'NUM_LAYERS',
                 'DROPOUT_RATE', 'ACTION_EMBEDDING_DIM', 'USE_PREV_ACTIONS',
-                'NUM_CLASSES', 'SEQUENCE_LENGTH', 'IMAGE_SIZE',
+                'NUM_CLASSES', 'SEQUENCE_LENGTH',
                 'LABEL_MAPPING', 'START_TOKEN_IDX']
         return {k: getattr(cls, k) for k in keys}
 

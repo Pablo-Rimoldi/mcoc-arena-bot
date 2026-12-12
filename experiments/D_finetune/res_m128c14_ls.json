@@ -1,0 +1,29 @@
+{
+ "args": {
+  "arch": "mnv2",
+  "res": 128,
+  "cut": 14,
+  "n_aug": 3,
+  "seeds": [
+   42
+  ],
+  "tag": "m128c14_ls",
+  "epochs": 25,
+  "patience": 8,
+  "lr_bb": 3e-05,
+  "chunk": 40,
+  "loss": "ce",
+  "ls": 0.1,
+  "brier": 0.3,
+  "freeze_tail": false,
+  "budget": 1200
+ },
+ "seeds": {
+  "42": {
+   "val_f1": 0.5084052685583141,
+   "test_acc": 0.5576923076923077,
+   "test_f1": 0.4537423998787683,
+   "test_f1_4cls": 0.522733555404016
+  }
+ }
+}

@@ -20,10 +20,10 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 
 from config.settings import config  # noqa: E402
-from src.ml.data import chrono_split, ensure_dataset, list_frames  # noqa: E402
-from src.ml.evaluate import full_report, predict_free_running  # noqa: E402
-from src.ml.features import extract_features  # noqa: E402
-from src.ml.model import ActionPredictor  # noqa: E402
+from src.ml.data import chrono_split, ensure_dataset, list_frames, window_indices  # noqa: E402
+from src.ml.encoders import add_motion, extract_features  # noqa: E402
+from src.ml.evaluate import calibration_report, coverage_table, full_report  # noqa: E402
+from src.ml.model import EnsemblePredictor  # noqa: E402
 
 NAMES = [config.ACTION_NAMES[k] for k in config.LABEL_MAPPING]
 
@@ -78,41 +78,61 @@ def plot_timeline(y_true, y_pred, path, n=200):
     fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
 
 
-def plot_history(history, path):
-    e = [h["epoch"] for h in history]
-    fig, ax = plt.subplots(1, 2, figsize=(9, 3.2))
-    ax[0].plot(e, [h["train_loss"] for h in history]); ax[0].set_title("Train loss")
-    ax[1].plot(e, [h["accuracy"] for h in history], label="val accuracy")
-    ax[1].plot(e, [h["macro_f1"] for h in history], label="val macro-F1")
-    ax[1].legend(); ax[1].set_title("Validation (free-running)")
-    for a in ax: a.set_xlabel("epoch")
+def plot_calibration(probs, y, path, bins=10):
+    conf, pred = probs.max(1), probs.argmax(1)
+    edges = np.linspace(0, 1, bins + 1)
+    xs, ys = [], []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (conf > lo) & (conf <= hi)
+        if m.sum() >= 5:
+            xs.append(conf[m].mean()); ys.append((pred[m] == y[m]).mean())
+    fig, ax = plt.subplots(figsize=(4.2, 4.2))
+    ax.plot([0, 1], [0, 1], "--", color="grey"); ax.plot(xs, ys, "o-")
+    ax.set_xlabel("confidence"); ax.set_ylabel("accuracy"); ax.set_title("Calibration (test)")
+    fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
+
+
+def plot_coverage(rows, path):
+    fig, ax = plt.subplots(figsize=(5, 3.4))
+    ax.plot([r["coverage"] for r in rows], [r["accuracy"] for r in rows], "o-")
+    ax.invert_xaxis(); ax.set_xlabel("coverage (fraction of ticks where the bot acts)")
+    ax.set_ylabel("accuracy on acted ticks"); ax.set_title("Abstaining when unsure")
     fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=os.path.join(config.MODEL_SAVE_DIR, "best_model.pth"))
-    ap.add_argument("--results", default=os.path.join(config.RESULTS_DIR, "results_frames_only.json"),
-                    help="training results json (for the training-curve figure)")
+    ap.add_argument("--results", default=os.path.join(config.RESULTS_DIR, "results.json"),
+                    help="training results json (for the single-seed figures)")
     a = ap.parse_args()
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    ckpt = torch.load(a.model, map_location=device)
-    model = ActionPredictor.from_checkpoint(ckpt).to(device)
+    ckpt = torch.load(a.model, map_location="cpu")
+    model = EnsemblePredictor.from_checkpoint(ckpt)
     T = ckpt["config"]["SEQUENCE_LENGTH"]
 
     ensure_dataset()
     paths, labels = list_frames()
-    feats = extract_features(paths, config.IMAGE_SIZE, device, config.CACHE_DIR)
+    x = extract_features(paths, "cpu")
+    if ckpt["config"]["USE_MOTION"]:
+        x = add_motion(x)
     _, _, (s, e) = chrono_split(len(paths), config.TRAIN_FRAC, config.VAL_FRAC)
     y_true = np.array(labels[s + T - 1:e])
-    y_pred = predict_free_running(model, feats, s, e, T, device)
+    idx = window_indices(s, e, T)
+    with torch.no_grad():
+        probs = torch.cat([model(x[idx[i:i + 256]]) for i in range(0, len(idx), 256)]).numpy()
+    y_pred = probs.argmax(1)
     rep = full_report(y_true, y_pred)
+    cal = calibration_report(probs, y_true)
+    cov = coverage_table(probs, y_true)
 
-    print(f"Test accuracy {rep['accuracy']:.3f} | macro-F1 {rep['macro_f1']:.3f}")
+    print(f"Test accuracy {rep['accuracy']:.3f} | macro-F1 {rep['macro_f1']:.3f}"
+          f"   (stored at training time: {ckpt['test']['accuracy']:.3f} / {ckpt['test']['macro_f1']:.3f})")
     for n in NAMES:
         r = rep["report"][n]
         print(f"  {n:15s} P {r['precision']:.2f} R {r['recall']:.2f} F1 {r['f1-score']:.2f} (n={int(r['support'])})")
+    print(f"Calibration: ECE {cal['ece']:.3f} NLL {cal['nll']:.3f} Brier {cal['brier']:.3f}")
+    print("Coverage: " + " | ".join(f"{c['coverage']:.2f}->acc {c['accuracy']:.3f}" for c in cov))
 
     out = config.RESULTS_DIR
     os.makedirs(out, exist_ok=True)
@@ -120,10 +140,10 @@ def main():
     plot_distribution(labels, os.path.join(out, "class_distribution.png"))
     plot_examples(paths, labels, os.path.join(out, "example_frames.png"))
     plot_timeline(y_true, y_pred, os.path.join(out, "predictions_timeline.png"))
-    if os.path.exists(a.results):
-        plot_history(json.load(open(a.results))["history"], os.path.join(out, "training_curves.png"))
+    plot_calibration(probs, y_true, os.path.join(out, "calibration.png"))
+    plot_coverage(cov, os.path.join(out, "coverage.png"))
     with open(os.path.join(out, "test_report.json"), "w") as f:
-        json.dump(rep, f, indent=2)
+        json.dump({**rep, "calibration": cal, "coverage": cov}, f, indent=2)
     print(f"Figures saved in {out}")
 
 

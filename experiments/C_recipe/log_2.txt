@@ -1,0 +1,9 @@
+stage2 base default GRU
+[recipe] ls0.1                        val F1 0.381 (best-epoch val, seeds=1) 29s ep=11
+[recipe] focal2                       val F1 0.367 (best-epoch val, seeds=1) 23s ep=12
+[recipe] mix0.4                       val F1 0.380 (best-epoch val, seeds=1) 20s ep=11
+[recipe] noise1.0                     val F1 0.321 (best-epoch val, seeds=1) 27s ep=15
+[recipe] soft0.2                      val F1 0.383 (best-epoch val, seeds=1) 16s ep=11
+[recipe] aux0.5                       val F1 0.338 (best-epoch val, seeds=1) 15s ep=10
+[recipe] ema0.99                      val F1 0.387 (best-epoch val, seeds=1) 13s ep=9
+[recipe] la0.5                        val F1 0.354 (best-epoch val, seeds=1) 13s ep=11

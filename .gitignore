@@ -213,3 +213,18 @@ scripts/assets/data/raw
 # Project
 models/cache/
 assets/data/
+
+# experiments: keep scripts and small results, drop heavy artefacts
+experiments/**/cache/
+experiments/**/venv/
+experiments/**/weights/
+experiments/**/models/
+experiments/**/model/
+experiments/**/third_party/
+experiments/**/*.pt
+experiments/**/*.pth
+experiments/**/hf/
+experiments/**/*.safetensors
+experiments/**/*.bin
+experiments/**/*.npy
+experiments/**/*.npz

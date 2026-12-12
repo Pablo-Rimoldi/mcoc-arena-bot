@@ -1,0 +1,7 @@
+baseline-like GRU T10 (stage1 best may differ)
+FINAL gru_T10_default          val F1 0.366±0.027 | test acc 0.425±0.046 F1 0.338±0.041 || ENS3 val F1 0.386 test acc 0.459 F1 0.381
+FINAL best_arch                val F1 0.365±0.022 | test acc 0.429±0.010 F1 0.361±0.038 || ENS3 val F1 0.386 test acc 0.445 F1 0.375
+combo of ['ema0.99', 'soft0.2', 'ls0.1'] {'T': 16, 'ema': 0.99, 'soft': 0.2, 'ls': 0.1}
+FINAL combo                    val F1 0.357±0.017 | test acc 0.419±0.015 F1 0.313±0.024 || ENS3 val F1 0.350 test acc 0.415 F1 0.333
+FINAL single_ema0.99           val F1 0.380±0.017 | test acc 0.468±0.024 F1 0.327±0.021 || ENS3 val F1 0.393 test acc 0.486 F1 0.357
+FINAL single_soft0.2           val F1 0.338±0.008 | test acc 0.401±0.024 F1 0.318±0.020 || ENS3 val F1 0.339 test acc 0.407 F1 0.337

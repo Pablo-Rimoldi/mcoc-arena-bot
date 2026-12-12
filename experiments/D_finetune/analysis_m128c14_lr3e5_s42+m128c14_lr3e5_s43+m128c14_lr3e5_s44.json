@@ -1,0 +1,141 @@
+{
+ "models": [
+  "m128c14_lr3e5_s42",
+  "m128c14_lr3e5_s43",
+  "m128c14_lr3e5_s44"
+ ],
+ "raw": {
+  "val": {
+   "ece": 0.0686,
+   "nll": 0.9196,
+   "brier": 0.473
+  },
+  "test": {
+   "ece": 0.1358,
+   "nll": 0.9645,
+   "brier": 0.5277
+  }
+ },
+ "T": 1.3499999999999999,
+ "temp": {
+  "val": {
+   "ece": 0.0408,
+   "nll": 0.8913,
+   "brier": 0.4655
+  },
+  "test": {
+   "ece": 0.0722,
+   "nll": 0.9271,
+   "brier": 0.5067
+  }
+ },
+ "vector": {
+  "val": {
+   "ece": 0.0538,
+   "nll": 0.8314,
+   "brier": 0.4421
+  },
+  "test": {
+   "ece": 0.0457,
+   "nll": 0.893,
+   "brier": 0.488
+  }
+ },
+ "decisions": {
+  "argmax": {
+   "val_acc": 0.653,
+   "val_f1": 0.593,
+   "test_acc": 0.578,
+   "test_f1": 0.517,
+   "test_f1_4cls": 0.531
+  },
+  "logit_adjust(tau=0.1)": {
+   "val_acc": 0.645,
+   "val_f1": 0.61,
+   "test_acc": 0.583,
+   "test_f1": 0.545,
+   "test_f1_4cls": 0.538
+  },
+  "per_class_bias(val-tuned)": {
+   "val_acc": 0.685,
+   "val_f1": 0.646,
+   "test_acc": 0.626,
+   "test_f1": 0.563,
+   "test_f1_4cls": 0.561
+  }
+ },
+ "bias": [
+  0.20000000000000018,
+  -0.19999999999999996,
+  -0.2999999999999998,
+  0.10000000000000009,
+  0.0
+ ],
+ "tau": 0.1,
+ "coverage": [
+  {
+   "val_coverage": 1.0,
+   "tau": -1.0,
+   "test_coverage": 1.0,
+   "test_acc": 0.578,
+   "test_f1": 0.517,
+   "test_f1_4cls": 0.531
+  },
+  {
+   "val_coverage": 0.9,
+   "tau": 0.422,
+   "test_coverage": 0.889,
+   "test_acc": 0.607,
+   "test_f1": 0.5,
+   "test_f1_4cls": 0.554
+  },
+  {
+   "val_coverage": 0.8,
+   "tau": 0.474,
+   "test_coverage": 0.798,
+   "test_acc": 0.643,
+   "test_f1": 0.534,
+   "test_f1_4cls": 0.584
+  },
+  {
+   "val_coverage": 0.7,
+   "tau": 0.516,
+   "test_coverage": 0.702,
+   "test_acc": 0.675,
+   "test_f1": 0.551,
+   "test_f1_4cls": 0.605
+  },
+  {
+   "val_coverage": 0.6,
+   "tau": 0.568,
+   "test_coverage": 0.589,
+   "test_acc": 0.737,
+   "test_f1": 0.605,
+   "test_f1_4cls": 0.656
+  },
+  {
+   "val_coverage": 0.5,
+   "tau": 0.627,
+   "test_coverage": 0.478,
+   "test_acc": 0.791,
+   "test_f1": 0.646,
+   "test_f1_4cls": 0.682
+  },
+  {
+   "val_coverage": 0.4,
+   "tau": 0.679,
+   "test_coverage": 0.381,
+   "test_acc": 0.842,
+   "test_f1": 0.683,
+   "test_f1_4cls": 0.687
+  },
+  {
+   "val_coverage": 0.3,
+   "tau": 0.747,
+   "test_coverage": 0.28,
+   "test_acc": 0.906,
+   "test_f1": 0.715,
+   "test_f1_4cls": 0.643
+  }
+ ]
+}

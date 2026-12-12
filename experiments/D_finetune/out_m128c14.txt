@@ -1,0 +1,5 @@
+{'arch': 'mnv2', 'res': 128, 'cut': 14, 'n_aug': 3, 'seeds': [42], 'tag': 'm128c14', 'epochs': 30, 'patience': 7, 'lr_bb': 0.0002, 'chunk': 40, 'loss': 'ce', 'ls': 0.0, 'brier': 0.0, 'freeze_tail': False, 'budget': 1200}
+seed 42 ep 01 loss 1.537 val acc 0.320 f1 0.097 t 33s
+seed 42 ep 02 loss 1.520 val acc 0.368 f1 0.108 t 72s
+seed 42 ep 03 loss 1.506 val acc 0.368 f1 0.108 t 110s
+seed 42 ep 04 loss 1.524 val acc 0.368 f1 0.108 t 146s

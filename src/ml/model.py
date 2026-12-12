@@ -66,3 +66,38 @@ def corrupt_actions(prev: torch.Tensor, p: float, num_classes: int,
     use_start = torch.rand(prev.shape, device=prev.device) < 0.5
     repl = torch.where(use_start, torch.full_like(prev, start_token), rand)
     return torch.where(mask, repl, prev)
+
+
+class EnsemblePredictor(nn.Module):
+    """Seed ensemble + feature standardisation + temperature, as stored in best_model.pth.
+
+    `forward(x)` takes raw per-frame features of a window, shape (B, T, D) where D is
+    the size AFTER motion was added (see encoders.add_motion), and returns the
+    calibrated class probabilities (B, num_classes).
+    """
+
+    def __init__(self, members, mu, sd, temperature: float, cfg: dict):
+        super().__init__()
+        self.members = nn.ModuleList(members)
+        self.register_buffer('mu', mu)
+        self.register_buffer('sd', sd)
+        self.temperature = float(temperature)
+        self.cfg = cfg
+
+    def logits(self, x: torch.Tensor) -> torch.Tensor:
+        x = (x - self.mu) / self.sd
+        return torch.stack([m(x) for m in self.members]).mean(0)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return torch.softmax(self.logits(x) / self.temperature, dim=-1)
+
+    @classmethod
+    def from_checkpoint(cls, ckpt: dict) -> "EnsemblePredictor":
+        members = []
+        for state in ckpt['member_states']:
+            m = ActionPredictor.from_checkpoint({
+                'config': ckpt['config'],
+                'model_state_dict': {k: v.float() for k, v in state.items()}})
+            members.append(m)
+        return cls(members, ckpt['mu'].float(), ckpt['sd'].float(),
+                   ckpt['temperature'], ckpt['config']).eval()

@@ -7,9 +7,13 @@ An AI that learns to play the fights of *Marvel Contest of Champions* from scree
 ## How it works
 
 ```
- frame ──► MobileNetV2 (frozen, 2x2 spatial grid) ──► 5120 features   (computed once per frame)
-
- last 10 feature vectors ──► Dropout ► Linear ► GRU (2 layers) ► MLP ──► light / medium / evade / parry / special
+ frame ─► DINOv2-small  ┐  patch map pooled 2x2 + global token      (frozen, cached)
+          CLIP ViT-B/32 ┘  → 5 760 numbers per frame
+                │
+                ├─ + motion: feature(t) − feature(t−1)             → 11 520 per frame
+                ▼
+ last 10 frames ─► standardise ─► Dropout ► Linear ► GRU (2 layers) ► MLP ─► light / medium / evade / parry / special
+                                                  × 5 seeds, averaged, then temperature-scaled → calibrated probabilities
 ```
 
 | Key | Action |
@@ -22,29 +26,39 @@ An AI that learns to play the fights of *Marvel Contest of Champions* from scree
 
 Design choices, and why:
 
-- **The model only sees frames, never its own previous actions.** An earlier version also took the previous action as input. During training that input was the true one, so the network learned the shortcut "next action = previous action" and looked great on validation. In the game that input is the network's own prediction, so every mistake was fed back and errors piled up (exposure bias). Frames-only has no feedback loop. The previous-action variant is still available (`--prev-actions`, with *action dropout* to reduce the shortcut) but it did not help in our tests.
-- **Honest evaluation.** Validation and test are *free-running*: the model never receives ground-truth actions, so the numbers reflect what happens in the game. Splits are chronological (70 / 15 / 15 %), so neighbouring frames never leak between train and test.
-- **Frozen backbone + cached features.** The CNN is not fine-tuned, so each frame goes through it once: training runs in about a minute on a CPU and, in the game, only one CNN pass per new frame is needed. The 2x2 grid keeps *where* characters are, which global average pooling throws away.
+- **Frames only: the model never sees its own previous actions.** An earlier version took the previous action as input. In training that input was the true one, so the network learned the shortcut "next action = previous action" and looked great on validation; in the game that input is its own prediction, so every mistake was fed back and errors piled up (exposure bias, the *copycat problem*). With frames only there is no feedback loop.
+- **Pretrained encoders, not trained from scratch.** Swapping the ImageNet MobileNetV2 for DINOv2 and CLIP was the single biggest improvement (see *Experiments*). Spatial information matters: global (1×1) pooling is much worse than a 2×2 or 4×4 grid.
+- **Motion features** (difference of consecutive frames' features) help the DINOv2 model: enemy attack animations are what drive evade/parry.
+- **Honest evaluation.** The model never receives ground-truth actions anywhere. Splits are chronological (70 / 15 / 15 %), so neighbouring frames never leak between train and test, and normalisation statistics come from the training part only.
+- **Calibrated probabilities.** A temperature fitted on validation makes the confidence meaningful, so the bot can press nothing when it is unsure (`--min_conf`).
 
 ## Results
 
-Held-out test set, free-running (832 windows). The model has 1.6 M trainable parameters.
+Held-out test set (last 15 % of the recording, 832 windows). Ensemble of 5 seeds:
 
 | | precision | recall | F1 | frames |
 |---|---|---|---|---|
-| light_attack | 0.81 | 0.65 | 0.72 | 315 |
-| medium_attack | 0.30 | 0.19 | 0.23 | 164 |
-| evade | 0.29 | 0.43 | 0.35 | 111 |
-| parry | 0.48 | 0.64 | 0.55 | 233 |
-| special_attack | 0.00 | 0.00 | 0.00 | 9 |
-| **overall** | | | | **accuracy 0.52, macro-F1 0.37** |
+| light_attack | 0.91 | 0.67 | 0.77 | 315 |
+| medium_attack | 0.45 | 0.40 | 0.42 | 164 |
+| evade | 0.39 | 0.58 | 0.47 | 111 |
+| parry | 0.57 | 0.70 | 0.63 | 233 |
+| special_attack | 0.33 | 0.22 | 0.27 | 9 |
+| **overall** | | | | **accuracy 0.61, macro-F1 0.51** |
 
-This is a **modest baseline**, not a finished player. Always predicting the most common class gives ~38 %. The task is hard: the dataset has many champions and arenas, and the label is whatever key a human pressed at that moment. Special attacks are almost absent from the data (78 frames in total), so the model never learned them.
+For reference: always predicting the most frequent class gives 0.38 accuracy, and the first version of this project (frozen MobileNetV2 + GRU) gave 0.52 accuracy / 0.37 macro-F1. A single seed of the current model ranges 0.54–0.60 accuracy / 0.41–0.49 macro-F1, so the ensemble is both better and more stable.
 
 <p>
 <img src="results/confusion_matrix.png" width="48%">
-<img src="results/training_curves.png" width="48%">
+<img src="results/calibration.png" width="40%">
 </p>
+
+**Calibration and abstaining.** On the test set the expected calibration error drops from 0.096 to 0.047 with temperature scaling. Confidence is informative: if the bot acts only on its most confident ticks, accuracy on those ticks rises.
+
+| fraction of ticks the bot acts on | 1.00 | 0.80 | 0.60 | 0.40 |
+|---|---|---|---|---|
+| accuracy | 0.61 | 0.67 | 0.75 | 0.81 |
+
+![Abstaining when unsure](results/coverage.png)
 
 ![Actual vs predicted actions](results/predictions_timeline.png)
 
@@ -52,28 +66,49 @@ Class balance of the dataset (5 602 frames):
 
 ![Class distribution](results/class_distribution.png)
 
+### Caveats — please read
+- **This is still a baseline, not a finished player.** Evade and medium attacks are right about half the time, and `special_attack` has only 78 frames in the whole dataset (9 in the test set), so its numbers are very noisy.
+- **The test set is small and was not perfectly untouched.** The final model is evaluated once, but the encoder/feature choices were compared in experiments where test numbers were also logged. Treat differences below ~0.03 as noise.
+- **The labels are a human's key presses**, held across several frames (the same key repeats between consecutive frames 63 % of the time), while the bot taps a key (`--press_ms`) at every tick. Real in-game behaviour can therefore differ from these offline numbers.
+- **Speed.** Two ViT encoders plus the ensemble cost about 0.45 s per frame on a busy 8-core CPU, more than the 0.25 s available at 4 FPS. On a GPU this is fast. On CPU use a lower `--fps`, or keep only DINOv2 in `ENCODERS` (a bit less accurate, about half the cost). `inference.py` warns when it is too slow.
+- **No idle class**: the collector does not save frames where no key is pressed, so the model never learns "do nothing" (the confidence threshold is a partial substitute).
+
+## Experiments
+
+Several directions were explored in parallel (code and logs in `experiments/`). All numbers are free-running, frames-only, same split.
+
+| Direction | Outcome |
+|---|---|
+| **Better frozen encoders** (`A_encoder`) | **Adopted.** DINOv2-small 2×2 + CLS + motion: test 0.596 acc / 0.479 F1 (3 seeds); CLIP B/32 higher on validation but not on test; concatenating both (`G_concat`): 0.599 / 0.504 (3 seeds). |
+| Temporal architecture & training recipe (`C_recipe`): TCN, Transformer, label smoothing, EMA, mixup, soft targets… | No gain beyond seed noise. Only **seed ensembling** helped consistently, and is used. |
+| Fine-tuning a CNN end to end, calibrated decisions (`D_finetune`) | MobileNetV2 with the last blocks trained: ensemble 0.58 / 0.52, comparable to the frozen encoders but 3× the inference cost. Its **calibration + abstention** ideas are used. |
+| NitroGen (NVIDIA game-playing foundation model) encoder (`E1_nitrogen`) | SigLIP2 mid-layer features ≈ DINOv2 (≈0.47 F1, 2 seeds); heavy (1.9 GB) and non-commercial licence. Not adopted. |
+| "Jev-like" decision models, Kev-0.8B (`F_kev`) | Not feasible on CPU (3–5 s per frame) and zero-shot accuracy 0.07: text-trained. Not adopted. |
+| Game VLA features (`E2_vla`) | See `experiments/E2_vla/results.jsonl` (partial, single seed at the time of writing). |
+| Using the action history / combos (`B_history`) | Inconclusive (CPU-bound). On the *true* history, n-gram models add only ≈2 points over "repeat the previous key", and a causal HMM filter on top of the model did not help. |
+
 ### Ideas to improve it
-1. More data, especially `special` and `medium` attacks, and **idle frames** (the collector currently skips frames with no key pressed, so the model never learns "do nothing").
-2. Fine-tune the CNN (needs a GPU) instead of using frozen features.
-3. Higher resolution or motion features (frame differences).
+1. More data, especially `special` and `medium` attacks, and **idle frames**.
+2. Fine-tune the last encoder blocks (LoRA) on a GPU; DINOv2-base / larger CLIP were not tested.
+3. A decision layer that exploits known combos (e.g. M, L, L, L, M) without feeding model errors back into the model.
 
 ## Project layout
 
 ```
 config/settings.py        every setting in one place (paths, labels, model, training)
 src/
-  ml/                     features.py (backbone + cache), data.py, model.py, evaluate.py
+  ml/                     encoders.py (DINOv2+CLIP features), data.py, model.py, evaluate.py
   data_collection/        screen capture + labelled-frame recorder
   game_calibrator/        finds the game window on screen
   game_controller/        actions.py (keyboard output), navigation.py (menus, WIP)
 scripts/
   collect_data.py         record gameplay -> assets/data/raw
-  train.py                train (downloads the dataset if missing)
+  train.py                train the 5-seed ensemble (downloads the dataset if missing)
   test_model.py           evaluate + generate the figures in results/
   inference.py            play in real time
-assets/config/            template images for the menus
+experiments/              the parallel experiments summarised above
 assets/data/raw/          frames named <number>_<key>.png   (git-ignored)
-models/best_model.pth     trained model
+models/best_model.pth     trained ensemble (+ normalisation + temperature)
 results/                  figures and reports
 ```
 
@@ -82,13 +117,13 @@ results/                  figures and reports
 ```bash
 pip install -r requirements.txt
 
-python scripts/train.py            # ~1 min of feature extraction + a few minutes of training on CPU
-python scripts/test_model.py       # test metrics + figures in results/
+python scripts/train.py                 # extracts features once (~15 min on CPU), then trains the ensemble
+python scripts/test_model.py            # test metrics + figures in results/
 python scripts/inference.py --dry-run   # watch the predictions without pressing keys
-python scripts/inference.py             # play (you have 3 s to focus the game window)
+python scripts/inference.py --min_conf 0.5   # play, pressing nothing when unsure (3 s to focus the game)
 ```
 
-If `assets/data/raw/` is empty, `train.py` downloads the dataset from [Hugging Face](https://huggingface.co/datasets/Pablo276/mcoc_labeled_images). Everything is configured in `config/settings.py`; the most useful training options are `--epochs`, `--prev-actions` and `--action-dropout`.
+If `assets/data/raw/` is empty, `train.py` downloads the dataset from [Hugging Face](https://huggingface.co/datasets/Pablo276/mcoc_labeled_images). Everything is configured in `config/settings.py`. Pretrained encoders are downloaded from Hugging Face on first use.
 
 ### Recording your own data
 
@@ -96,9 +131,9 @@ If `assets/data/raw/` is empty, `train.py` downloads the dataset from [Hugging F
 python scripts/collect_data.py --seconds 600
 ```
 
-Play normally with W / A / S / D / SPACE. One frame per tick is saved while a key is held, named `<number>_<key>.png`. Delete `models/cache/` (or just retrain, the cache key changes automatically) after adding data.
+Play normally with W / A / S / D / SPACE. One frame per tick is saved while a key is held, named `<number>_<key>.png`. After adding data just retrain: the feature cache key changes automatically.
 
 ## Notes
-- The game window is located by its red frame (`TARGET_COLOR_BGR` in the settings). If detection fails the full screen is used.
+- The game window is located by its red frame (`TARGET_COLOR_BGR` in the settings). If detection fails the full screen is used. Captured frames are resized to 224×224 with `INTER_AREA`, exactly like the data collector does.
 - Keys are sent with Win32 `SendInput`, falling back to pydirectinput / pyautogui / keyboard.
 - Menu navigation (`src/game_controller/navigation.py`) is only a stub for now.

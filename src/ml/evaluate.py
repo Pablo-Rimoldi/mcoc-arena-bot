@@ -55,3 +55,44 @@ def full_report(y_true, y_pred) -> dict:
                                         output_dict=True),
         'confusion_matrix': confusion_matrix(y_true, y_pred, labels=labels).tolist(),
     }
+
+
+def fit_temperature(logits: torch.Tensor, y: torch.Tensor) -> float:
+    """Single temperature minimising the NLL (fit on validation data)."""
+    log_t = torch.zeros(1, requires_grad=True)
+    opt = torch.optim.LBFGS([log_t], lr=0.1, max_iter=100)
+
+    def closure():
+        opt.zero_grad()
+        loss = torch.nn.functional.cross_entropy(logits / log_t.exp(), y)
+        loss.backward()
+        return loss
+    opt.step(closure)
+    return float(log_t.exp())
+
+
+def calibration_report(probs: np.ndarray, y: np.ndarray, bins: int = 10) -> dict:
+    """ECE (confidence vs accuracy gap), NLL and Brier score."""
+    conf, pred = probs.max(1), probs.argmax(1)
+    ece = 0.0
+    edges = np.linspace(0, 1, bins + 1)
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (conf > lo) & (conf <= hi)
+        if m.any():
+            ece += m.mean() * abs((pred[m] == y[m]).mean() - conf[m].mean())
+    onehot = np.eye(probs.shape[1])[y]
+    return {'ece': float(ece),
+            'nll': float(-np.log(probs[np.arange(len(y)), y] + 1e-12).mean()),
+            'brier': float(((probs - onehot) ** 2).sum(1).mean())}
+
+
+def coverage_table(probs: np.ndarray, y: np.ndarray, quantiles=(0.0, 0.2, 0.4, 0.6)):
+    """Accuracy / macro-F1 when abstaining on the least confident fraction."""
+    conf, pred = probs.max(1), probs.argmax(1)
+    rows = []
+    for q in quantiles:
+        thr = np.quantile(conf, q)
+        m = conf >= thr
+        rows.append({'coverage': float(m.mean()), 'accuracy': float((pred[m] == y[m]).mean()),
+                     'macro_f1': metrics(y[m], pred[m])['macro_f1']})
+    return rows

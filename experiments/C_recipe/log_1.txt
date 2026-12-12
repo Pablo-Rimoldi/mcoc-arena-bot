@@ -1,0 +1,6 @@
+[arch] gru_T10                      val F1 0.336 (best-epoch val, seeds=1) 19s ep=7
+[arch] gru_T4                       val F1 0.324 (best-epoch val, seeds=1) 6s ep=7
+[arch] gru_T16                      val F1 0.381 (best-epoch val, seeds=1) 47s ep=15
+[arch] tcn_T10                      val F1 0.358 (best-epoch val, seeds=1) 21s ep=12
+[arch] tf_T10                       val F1 0.350 (best-epoch val, seeds=1) 15s ep=7
+[arch] attn_T10                     val F1 0.252 (best-epoch val, seeds=1) 7s ep=8

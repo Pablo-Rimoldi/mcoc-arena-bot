@@ -1,0 +1,23 @@
+{'arch': 'mnv2', 'res': 128, 'cut': 14, 'n_aug': 3, 'seeds': [43], 'tag': 'm128c14_lr3e5', 'epochs': 25, 'patience': 8, 'lr_bb': 3e-05, 'chunk': 40, 'loss': 'ce', 'ls': 0.0, 'brier': 0.0, 'freeze_tail': False, 'budget': 1200}
+seed 43 ep 01 loss 1.522 val acc 0.419 f1 0.177 t 60s
+seed 43 ep 02 loss 1.493 val acc 0.495 f1 0.233 t 115s
+seed 43 ep 03 loss 1.393 val acc 0.532 f1 0.263 t 170s
+seed 43 ep 04 loss 1.348 val acc 0.420 f1 0.277 t 224s
+seed 43 ep 05 loss 1.248 val acc 0.587 f1 0.297 t 275s
+seed 43 ep 06 loss 1.128 val acc 0.563 f1 0.405 t 318s
+seed 43 ep 07 loss 1.091 val acc 0.590 f1 0.464 t 363s
+seed 43 ep 08 loss 1.055 val acc 0.526 f1 0.405 t 410s
+seed 43 ep 09 loss 0.973 val acc 0.599 f1 0.461 t 455s
+seed 43 ep 10 loss 0.851 val acc 0.542 f1 0.419 t 514s
+seed 43 ep 11 loss 0.813 val acc 0.570 f1 0.448 t 574s
+seed 43 ep 12 loss 0.768 val acc 0.593 f1 0.521 t 633s
+seed 43 ep 13 loss 0.715 val acc 0.594 f1 0.513 t 691s
+seed 43 ep 14 loss 0.678 val acc 0.574 f1 0.512 t 761s
+seed 43 ep 15 loss 0.590 val acc 0.605 f1 0.483 t 854s
+seed 43 ep 16 loss 0.594 val acc 0.584 f1 0.480 t 926s
+seed 43 ep 17 loss 0.474 val acc 0.623 f1 0.539 t 999s
+seed 43 ep 18 loss 0.501 val acc 0.590 f1 0.466 t 1067s
+seed 43 ep 19 loss 0.465 val acc 0.554 f1 0.462 t 1133s
+seed 43 ep 20 loss 0.459 val acc 0.562 f1 0.453 t 1196s
+seed 43 ep 21 loss 0.395 val acc 0.556 f1 0.456 t 1254s
+RESULT m128c14_lr3e5 seed 43: val f1 0.539 | test acc 0.596 f1 0.498 f1(4cls) 0.551
