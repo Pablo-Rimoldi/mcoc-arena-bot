@@ -27,7 +27,8 @@ from src.ml.model import EnsemblePredictor  # noqa: E402
 
 class RealTimePlayer:
     def __init__(self, model_path: str, fps: int = config.FPS, press_ms: int = 80,
-                 min_confidence: float = 0.0, dry_run: bool = False):
+                 min_confidence: float = 0.0, dry_run: bool = False,
+                 log_path: Optional[str] = None):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         ckpt = torch.load(model_path, map_location='cpu')
         c = ckpt['config']
@@ -46,6 +47,9 @@ class RealTimePlayer:
         self.press_ms = press_ms
         self.min_confidence = min_confidence
         self.dry_run = dry_run
+        self.log = open(log_path, 'w') if log_path else None
+        if self.log:
+            self.log.write('t,' + ','.join(c['LABEL_MAPPING']) + ',pressed\n')
 
         self.capture = ScreenCapture()
         self.region = self._calibrate()
@@ -80,6 +84,7 @@ class RealTimePlayer:
         x = torch.stack(list(self.window))[None].to(self.device)
         probs = self.model(x)[0]
         conf, idx = probs.max(0)
+        self._last_probs = probs.tolist()
         if float(conf) < self.min_confidence:
             return None, float(conf)                   # unsure: press nothing
         return int(idx), float(conf)
@@ -91,7 +96,13 @@ class RealTimePlayer:
             while True:
                 t0 = time.time()
                 self._push_frame(self.capture.capture_region(self.region))
+                self._last_probs = None
                 pred, conf = self._predict()
+                if self.log and self._last_probs is not None:
+                    key = self.index_to_key[pred] if pred is not None else ''
+                    self.log.write(f"{t0:.2f}," + ','.join(f"{p:.3f}" for p in self._last_probs)
+                                   + f",{key}\n")
+                    self.log.flush()
                 if pred is not None:
                     key = self.index_to_key[pred]
                     print(f"-> {key} ({config.ACTION_NAMES.get(key, key)}) conf {conf:.2f}")
@@ -113,10 +124,11 @@ def main():
     ap.add_argument("--min_conf", type=float, default=0.0,
                     help="Minimum calibrated confidence to press a key")
     ap.add_argument("--dry-run", action="store_true", help="Predict without pressing keys")
+    ap.add_argument("--log", default=None, help="CSV file with the probabilities of every tick")
     ap.add_argument("--delay", type=float, default=3.0,
                     help="Seconds to wait so you can focus the game window")
     a = ap.parse_args()
-    player = RealTimePlayer(a.model, a.fps, a.press_ms, a.min_conf, a.dry_run)
+    player = RealTimePlayer(a.model, a.fps, a.press_ms, a.min_conf, a.dry_run, a.log)
     if player.input is not None:
         ok = player.input.focus_window("Champions")
         print("Game window focused." if ok else
