@@ -28,7 +28,8 @@ from src.ml.model import EnsemblePredictor  # noqa: E402
 class RealTimePlayer:
     def __init__(self, model_path: str, fps: int = config.FPS, press_ms: int = 80,
                  min_confidence: float = 0.0, dry_run: bool = False,
-                 log_path: Optional[str] = None, bias: Optional[dict] = None):
+                 log_path: Optional[str] = None, bias: Optional[dict] = None,
+                 special_cooldown: float = 3.0):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         ckpt = torch.load(model_path, map_location='cpu')
         c = ckpt['config']
@@ -47,6 +48,8 @@ class RealTimePlayer:
         self.press_ms = press_ms
         self.min_confidence = min_confidence
         self.dry_run = dry_run
+        self.special_cooldown = special_cooldown
+        self._last_special = -1e9
         # additive log-probability offsets per key, to correct a live class-prior shift
         self.bias = torch.zeros(len(c['LABEL_MAPPING']))
         for k, v in (bias or {}).items():
@@ -110,6 +113,12 @@ class RealTimePlayer:
                     self.log.flush()
                 if pred is not None:
                     key = self.index_to_key[pred]
+                    if key == 'space':     # the special bar needs time to refill
+                        if t0 - self._last_special < self.special_cooldown:
+                            pred = None
+                        else:
+                            self._last_special = t0
+                if pred is not None:
                     print(f"-> {key} ({config.ACTION_NAMES.get(key, key)}) conf {conf:.2f}")
                     if self.input is not None:
                         self.input.press(key, self.press_ms)
@@ -132,11 +141,14 @@ def main():
     ap.add_argument("--log", default=None, help="CSV file with the probabilities of every tick")
     ap.add_argument("--bias", default="",
                     help="Per-key log offsets, e.g. a=-1,w=0.8 (lower evade, raise light attack)")
+    ap.add_argument("--special_cooldown", type=float, default=3.0,
+                    help="Minimum seconds between two special attacks")
     ap.add_argument("--delay", type=float, default=3.0,
                     help="Seconds to wait so you can focus the game window")
     a = ap.parse_args()
     player = RealTimePlayer(a.model, a.fps, a.press_ms, a.min_conf, a.dry_run, a.log,
-                          {kv.split('=')[0]: float(kv.split('=')[1]) for kv in a.bias.split(',') if kv})
+                          {kv.split('=')[0]: float(kv.split('=')[1]) for kv in a.bias.split(',') if kv},
+                          a.special_cooldown)
     if player.input is not None:
         ok = player.input.focus_window("Champions")
         print("Game window focused." if ok else
