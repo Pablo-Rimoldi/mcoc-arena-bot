@@ -28,7 +28,7 @@ from src.ml.model import EnsemblePredictor  # noqa: E402
 class RealTimePlayer:
     def __init__(self, model_path: str, fps: int = config.FPS, press_ms: int = 80,
                  min_confidence: float = 0.0, dry_run: bool = False,
-                 log_path: Optional[str] = None):
+                 log_path: Optional[str] = None, bias: Optional[dict] = None):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         ckpt = torch.load(model_path, map_location='cpu')
         c = ckpt['config']
@@ -47,6 +47,10 @@ class RealTimePlayer:
         self.press_ms = press_ms
         self.min_confidence = min_confidence
         self.dry_run = dry_run
+        # additive log-probability offsets per key, to correct a live class-prior shift
+        self.bias = torch.zeros(len(c['LABEL_MAPPING']))
+        for k, v in (bias or {}).items():
+            self.bias[c['LABEL_MAPPING'][k]] = v
         self.log = open(log_path, 'w') if log_path else None
         if self.log:
             self.log.write('t,' + ','.join(c['LABEL_MAPPING']) + ',pressed\n')
@@ -83,6 +87,7 @@ class RealTimePlayer:
             return None, 0.0                           # window not full yet
         x = torch.stack(list(self.window))[None].to(self.device)
         probs = self.model(x)[0]
+        probs = torch.softmax(torch.log(probs.cpu() + 1e-9) + self.bias, 0)
         conf, idx = probs.max(0)
         self._last_probs = probs.tolist()
         if float(conf) < self.min_confidence:
@@ -125,10 +130,13 @@ def main():
                     help="Minimum calibrated confidence to press a key")
     ap.add_argument("--dry-run", action="store_true", help="Predict without pressing keys")
     ap.add_argument("--log", default=None, help="CSV file with the probabilities of every tick")
+    ap.add_argument("--bias", default="",
+                    help="Per-key log offsets, e.g. a=-1,w=0.8 (lower evade, raise light attack)")
     ap.add_argument("--delay", type=float, default=3.0,
                     help="Seconds to wait so you can focus the game window")
     a = ap.parse_args()
-    player = RealTimePlayer(a.model, a.fps, a.press_ms, a.min_conf, a.dry_run, a.log)
+    player = RealTimePlayer(a.model, a.fps, a.press_ms, a.min_conf, a.dry_run, a.log,
+                          {kv.split('=')[0]: float(kv.split('=')[1]) for kv in a.bias.split(',') if kv})
     if player.input is not None:
         ok = player.input.focus_window("Champions")
         print("Game window focused." if ok else
