@@ -1,229 +1,104 @@
-# MCOC Arena Bot - Action Predictor
+# MCOC Arena Bot
 
-An AI system to predict actions in Marvel Contest of Champions (MCOC) using convolutional (CNN) and recurrent (RNN) neural networks.
+An AI that learns to play the fights of *Marvel Contest of Champions* from screenshots: it looks at the last 2.5 seconds of the game (10 frames at 4 FPS) and decides which key to press. The long-term goal is to use it as the "brain" of a bot that plays the arenas on its own.
 
-## 🧠 Model Architecture
+![Example frames for each action](results/example_frames.png)
 
-The system uses a **CNN + RNN** architecture to predict 5 possible actions:
-
-- `light_attack` (a)
-- `special` (s) 
-- `block` (d)
-- `evade` (w)
-- `medium_attack` (space)
-
-### Model Structure
+## How it works
 
 ```
-[Frame_1] [Frame_2] ... [Frame_10]
-    ↓         ↓              ↓
-[ CNN Backbone (MobileNetV2) ]
-    ↓         ↓              ↓
-[Feature_1] [Feature_2] ... [Feature_10]
-                  ↓
-            [GRU (2 layer)]
-                  ↓
-          [Dense + Softmax]
-                  ↓
-           [Predicted Action]
+ frame ──► MobileNetV2 (frozen, 2x2 spatial grid) ──► 5120 features   (computed once per frame)
+
+ last 10 feature vectors ──► Dropout ► Linear ► GRU (2 layers) ► MLP ──► light / medium / evade / parry / special
 ```
 
-**Features:**
-- **Input**: Sequences of 10 frames (2.5 seconds at 4 FPS)
-- **CNN**: Pre-trained MobileNetV2 for feature extraction
-- **RNN**: 2-layer GRU for temporal learning
-- **Output**: Prediction every 200–250ms over 5 classes
+| Key | Action |
+|---|---|
+| `w` | light attack |
+| `d` | medium attack |
+| `a` | evade |
+| `s` | parry |
+| `space` | special attack |
 
-## 📁 Project Structure
+Design choices, and why:
+
+- **The model only sees frames, never its own previous actions.** An earlier version also took the previous action as input. During training that input was the true one, so the network learned the shortcut "next action = previous action" and looked great on validation. In the game that input is the network's own prediction, so every mistake was fed back and errors piled up (exposure bias). Frames-only has no feedback loop. The previous-action variant is still available (`--prev-actions`, with *action dropout* to reduce the shortcut) but it did not help in our tests.
+- **Honest evaluation.** Validation and test are *free-running*: the model never receives ground-truth actions, so the numbers reflect what happens in the game. Splits are chronological (70 / 15 / 15 %), so neighbouring frames never leak between train and test.
+- **Frozen backbone + cached features.** The CNN is not fine-tuned, so each frame goes through it once: training runs in about a minute on a CPU and, in the game, only one CNN pass per new frame is needed. The 2x2 grid keeps *where* characters are, which global average pooling throws away.
+
+## Results
+
+Held-out test set, free-running (832 windows). The model has 1.6 M trainable parameters.
+
+| | precision | recall | F1 | frames |
+|---|---|---|---|---|
+| light_attack | 0.81 | 0.65 | 0.72 | 315 |
+| medium_attack | 0.30 | 0.19 | 0.23 | 164 |
+| evade | 0.29 | 0.43 | 0.35 | 111 |
+| parry | 0.48 | 0.64 | 0.55 | 233 |
+| special_attack | 0.00 | 0.00 | 0.00 | 9 |
+| **overall** | | | | **accuracy 0.52, macro-F1 0.37** |
+
+This is a **modest baseline**, not a finished player. Always predicting the most common class gives ~38 %. The task is hard: the dataset has many champions and arenas, and the label is whatever key a human pressed at that moment. Special attacks are almost absent from the data (78 frames in total), so the model never learned them.
+
+<p>
+<img src="results/confusion_matrix.png" width="48%">
+<img src="results/training_curves.png" width="48%">
+</p>
+
+![Actual vs predicted actions](results/predictions_timeline.png)
+
+Class balance of the dataset (5 602 frames):
+
+![Class distribution](results/class_distribution.png)
+
+### Ideas to improve it
+1. More data, especially `special` and `medium` attacks, and **idle frames** (the collector currently skips frames with no key pressed, so the model never learns "do nothing").
+2. Fine-tune the CNN (needs a GPU) instead of using frozen features.
+3. Higher resolution or motion features (frame differences).
+
+## Project layout
 
 ```
-mcoc-arena-bot/
-├── assets/
-│   ├── config/           # Game configuration
-│   └── data/
-│       └── raw/          # Numbered screenshots with labels
-├── models/               # Trained models
-├── results/              # Results and plots
-├── scripts/
-│   ├── train_model.py    # Model training
-│   ├── inference.py      # Real-time inference
-│   └── test_model.py     # Testing and analysis
-└── requirements.txt      # Python dependencies
+config/settings.py        every setting in one place (paths, labels, model, training)
+src/
+  ml/                     features.py (backbone + cache), data.py, model.py, evaluate.py
+  data_collection/        screen capture + labelled-frame recorder
+  game_calibrator/        finds the game window on screen
+  game_controller/        actions.py (keyboard output), navigation.py (menus, WIP)
+scripts/
+  collect_data.py         record gameplay -> assets/data/raw
+  train.py                train (downloads the dataset if missing)
+  test_model.py           evaluate + generate the figures in results/
+  inference.py            play in real time
+assets/config/            template images for the menus
+assets/data/raw/          frames named <number>_<key>.png   (git-ignored)
+models/best_model.pth     trained model
+results/                  figures and reports
 ```
 
-## 🚀 Installation
+## Usage
 
-1. **Clone the repository:**
-```bash
-git clone <repository-url>
-cd mcoc-arena-bot
-```
-
-2. **Install dependencies:**
 ```bash
 pip install -r requirements.txt
+
+python scripts/train.py            # ~1 min of feature extraction + a few minutes of training on CPU
+python scripts/test_model.py       # test metrics + figures in results/
+python scripts/inference.py --dry-run   # watch the predictions without pressing keys
+python scripts/inference.py             # play (you have 3 s to focus the game window)
 ```
 
-3. **Prepare data:**
-   - Place your screenshots in `assets/data/raw/`
-   - Files must be numbered sequentially (e.g. `003631_a.png`)
-   - The label is in the filename after the underscore
+If `assets/data/raw/` is empty, `train.py` downloads the dataset from [Hugging Face](https://huggingface.co/datasets/Pablo276/mcoc_labeled_images). Everything is configured in `config/settings.py`; the most useful training options are `--epochs`, `--prev-actions` and `--action-dropout`.
 
-## 🎯 Usage
-
-### 1. Model Training
+### Recording your own data
 
 ```bash
-cd scripts
-python train_model.py
+python scripts/collect_data.py --seconds 600
 ```
 
-**Configurable parameters in `train_model.py`:**
-- `SEQUENCE_LENGTH`: Sequence length (default: 10)
-- `BATCH_SIZE`: Batch size (default: 16)
-- `LEARNING_RATE`: Learning rate (default: 1e-4)
-- `NUM_EPOCHS`: Number of epochs (default: 30)
+Play normally with W / A / S / D / SPACE. One frame per tick is saved while a key is held, named `<number>_<key>.png`. Delete `models/cache/` (or just retrain, the cache key changes automatically) after adding data.
 
-**Output:**
-- Model saved to `models/best_model.pth`
-- Training plots in `results/`
-- Performance report
-
-### 2. Model Testing
-
-```bash
-python test_model.py
-```
-
-Analyzes:
-- Class distribution in the data
-- Model performance
-- Temporal predictions
-
-### 3. Real-Time Inference
-
-#### From webcam:
-```bash
-python inference.py --mode camera
-```
-
-#### From video:
-```bash
-python inference.py --mode video --source video.mp4
-```
-
-#### From screenshots:
-```bash
-python inference.py --mode screenshots --screenshot_dir assets/data/raw
-```
-
-**Controls:**
-- `q`: Quit
-- `s`: Save current frame
-
-## 📊 Results
-
-The system automatically generates:
-
-1. **Training plots:**
-   - Loss and accuracy over time
-   - Confusion matrix
-
-2. **Data analysis:**
-   - Class distribution
-   - Per-class performance
-
-3. **Temporal predictions:**
-   - Action sequences over time
-   - Confidence scores
-
-## 🔧 Advanced Configuration
-
-### Modifying the Architecture
-
-In `train_model.py`, you can change:
-
-```python
-class Config:
-    SEQUENCE_LENGTH = 10      # Sequence length
-    FEATURE_DIM = 256         # CNN feature dimensions
-    HIDDEN_SIZE = 128         # GRU hidden size
-    DROPOUT_RATE = 0.3        # Dropout for regularization
-```
-
-### Changing the CNN Backbone
-
-```python
-# In MCOCActionPredictor.__init__()
-self.cnn = models.efficientnet_b0(pretrained=True)  # Instead of MobileNetV2
-```
-
-### Using TCN instead of GRU
-
-```python
-# Replace GRU with TCN for temporal convolutions
-self.tcn = TemporalConvNet(...)
-```
-
-## 🎮 Bot Integration
-
-The trained model can be integrated into the existing bot:
-
-```python
-from scripts.inference import MCOCPredictor
-
-predictor = MCOCPredictor("models/best_model.pth")
-action, confidence = predictor.predict_action(frame)
-```
-
-## 📈 Typical Performance
-
-With well-balanced data:
-- **Accuracy**: 85–95%
-- **FPS**: 4–5 (inference)
-- **Latency**: 200–250ms per prediction
-
-## 🛠️ Troubleshooting
-
-### Common issues:
-
-1. **CUDA out of memory:**
-   - Reduce `BATCH_SIZE`
-   - Use a smaller `feature_dim`
-
-2. **Overfitting:**
-   - Increase `DROPOUT_RATE`
-   - Add data augmentation
-
-3. **Low performance:**
-   - Check class balance
-   - Increase `SEQUENCE_LENGTH`
-   - Use more training data
-
-### Debug:
-
-```bash
-# Quick test on a small subset of data
-python test_model.py
-
-# Check class distribution
-python -c "from scripts.test_model import analyze_data_distribution; analyze_data_distribution()"
-```
-
-## 🤝 Contributing
-
-1. Fork the project
-2. Create a branch for your feature
-3. Commit your changes
-4. Push to the branch
-5. Open a Pull Request
-
-## 📄 License
-
-This project is licensed under the MIT License. See `LICENSE` for details.
-
-## 🙏 Acknowledgments
-
-- PyTorch for the deep learning framework
-- OpenCV for computer vision
-- The MCOC community for training data
+## Notes
+- The game window is located by its red frame (`TARGET_COLOR_BGR` in the settings). If detection fails the full screen is used.
+- Keys are sent with Win32 `SendInput`, falling back to pydirectinput / pyautogui / keyboard.
+- Menu navigation (`src/game_controller/navigation.py`) is only a stub for now.

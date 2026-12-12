@@ -1,277 +1,130 @@
-from torchvision import transforms
-from torch.utils.data import DataLoader
-from train_model import MCOCActionPredictor, Config, MCOCDataset
-import os
-import torch
-import numpy as np
-import matplotlib.pyplot as plt
-import seaborn as sns
-from sklearn.metrics import classification_report, confusion_matrix
+"""Evaluate a trained model on the held-out (last 15 %) part of the data and
+produce the figures used in the README.
+
+    python scripts/test_model.py [--model models/best_model.pth]
+All numbers are free-running, i.e. what the model would do in the game.
+"""
+import argparse
 import json
-import re
-from collections import defaultdict
+import os
 import sys
-sys.path.append('..')
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import torch  # noqa: E402
+from PIL import Image  # noqa: E402
+
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, PROJECT_ROOT)
+
+from config.settings import config  # noqa: E402
+from src.ml.data import chrono_split, ensure_dataset, list_frames  # noqa: E402
+from src.ml.evaluate import full_report, predict_free_running  # noqa: E402
+from src.ml.features import extract_features  # noqa: E402
+from src.ml.model import ActionPredictor  # noqa: E402
+
+NAMES = [config.ACTION_NAMES[k] for k in config.LABEL_MAPPING]
 
 
-def analyze_data_distribution():
-    """Analizza la distribuzione delle classi nei dati"""
-    print("Analizzando la distribuzione dei dati...")
-
-    label_counts = defaultdict(int)
-    total_files = 0
-
-    for filename in os.listdir(Config.DATA_DIR):
-        if filename.endswith('.png'):
-            total_files += 1
-            # Estrai label dal nome del file
-            match = re.search(r'_([^.]+)\.png$', filename)
-            if match:
-                label = match.group(1)
-                label_counts[label] += 1
-
-    print(f"Totale file: {total_files}")
-    print("\nDistribuzione delle classi:")
-    for label, count in sorted(label_counts.items()):
-        percentage = (count / total_files) * 100
-        print(f"{label}: {count} ({percentage:.1f}%)")
-
-    # Plot distribuzione
-    plt.figure(figsize=(10, 6))
-    labels = list(label_counts.keys())
-    counts = list(label_counts.values())
-
-    plt.bar(labels, counts)
-    plt.title('Distribuzione delle Classi nei Dati')
-    plt.xlabel('Classe')
-    plt.ylabel('Numero di Frame')
-    plt.xticks(rotation=45)
-
-    for i, count in enumerate(counts):
-        plt.text(i, count + max(counts)*0.01, str(count), ha='center')
-
-    plt.tight_layout()
-    plt.savefig('results/data_distribution.png')
-    plt.close()
-
-    return label_counts
+def plot_confusion(cm, path):
+    cm = np.array(cm, dtype=float)
+    norm = cm / np.maximum(cm.sum(1, keepdims=True), 1)
+    fig, ax = plt.subplots(figsize=(6, 5))
+    ax.imshow(norm, cmap="Blues", vmin=0, vmax=1)
+    ax.set_xticks(range(len(NAMES)), NAMES, rotation=35, ha="right")
+    ax.set_yticks(range(len(NAMES)), NAMES)
+    for i in range(len(NAMES)):
+        for j in range(len(NAMES)):
+            ax.text(j, i, f"{int(cm[i, j])}", ha="center", va="center",
+                    color="white" if norm[i, j] > .5 else "black")
+    ax.set_xlabel("predicted"); ax.set_ylabel("actual")
+    ax.set_title("Test confusion matrix (row-normalised colours)")
+    fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
 
 
-def test_model_performance(model_path="models/best_model.pth"):
-    """Testa le performance del modello sui dati di test"""
-    if not os.path.exists(model_path):
-        print(f"Modello non trovato: {model_path}")
-        print("Esegui prima il training con: python scripts/train_model.py")
-        return
-
-    print("Caricando il modello...")
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-
-    # Carica modello
-    model = MCOCActionPredictor(
-        feature_dim=Config.FEATURE_DIM,
-        hidden_size=Config.HIDDEN_SIZE,
-        num_classes=Config.NUM_CLASSES,
-        dropout_rate=Config.DROPOUT_RATE
-    ).to(device)
-
-    checkpoint = torch.load(model_path, map_location=device)
-    model.load_state_dict(checkpoint['model_state_dict'])
-    model.eval()
-
-    # Prepara dati di test
-    transform = transforms.Compose([
-        transforms.Resize((Config.IMAGE_SIZE, Config.IMAGE_SIZE)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[
-                             0.229, 0.224, 0.225])
-    ])
-
-    # Carica tutti i file
-    all_files = []
-    for filename in os.listdir(Config.DATA_DIR):
-        if filename.endswith('.png'):
-            file_path = os.path.join(Config.DATA_DIR, filename)
-            all_files.append(file_path)
-
-    all_files.sort(key=lambda x: int(
-        re.search(r'(\d+)', os.path.basename(x)).group(1)))
-
-    # Usa gli ultimi 20% per il test
-    test_files = all_files[-len(all_files)//5:]
-
-    test_dataset = MCOCDataset(test_files, Config.SEQUENCE_LENGTH, transform)
-    test_loader = DataLoader(test_dataset, batch_size=8, shuffle=False)
-
-    print(f"Testando su {len(test_dataset)} sequenze...")
-
-    # Test
-    all_predictions = []
-    all_labels = []
-    all_confidences = []
-
-    with torch.no_grad():
-        for batch in test_loader:
-            images = batch['images'].to(device)
-            labels = batch['label'].to(device)
-
-            outputs = model(images)
-            probabilities = torch.softmax(outputs, dim=1)
-
-            _, predicted = torch.max(outputs, 1)
-            confidence = torch.max(probabilities, 1)[0]
-
-            all_predictions.extend(predicted.cpu().numpy())
-            all_labels.extend(labels.cpu().numpy())
-            all_confidences.extend(confidence.cpu().numpy())
-
-    # Calcola metriche
-    accuracy = np.mean(np.array(all_predictions) == np.array(all_labels))
-
-    print(f"\nAccuracy complessiva: {accuracy:.4f}")
-    print(f"Confidence media: {np.mean(all_confidences):.4f}")
-
-    # Classification report
-    print("\nClassification Report:")
-    target_names = list(Config.LABEL_MAPPING.keys())
-    print(classification_report(all_labels,
-          all_predictions, target_names=target_names))
-
-    # Confusion matrix
-    cm = confusion_matrix(all_labels, all_predictions)
-    plt.figure(figsize=(10, 8))
-    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues',
-                xticklabels=target_names, yticklabels=target_names)
-    plt.title('Confusion Matrix - Test Set')
-    plt.xlabel('Predicted')
-    plt.ylabel('Actual')
-    plt.tight_layout()
-    plt.savefig('results/test_confusion_matrix.png')
-    plt.close()
-
-    # Analisi per classe
-    print("\nAnalisi per classe:")
-    for i, class_name in enumerate(target_names):
-        class_mask = np.array(all_labels) == i
-        if np.sum(class_mask) > 0:
-            class_acc = np.mean(np.array(all_predictions)[class_mask] == i)
-            class_conf = np.mean(np.array(all_confidences)[class_mask])
-            print(
-                f"{class_name}: Accuracy={class_acc:.3f}, Avg Confidence={class_conf:.3f}")
-
-    return {
-        'accuracy': accuracy,
-        'predictions': all_predictions,
-        'labels': all_labels,
-        'confidences': all_confidences
-    }
+def plot_distribution(labels, path):
+    counts = np.bincount(labels, minlength=config.NUM_CLASSES)
+    fig, ax = plt.subplots(figsize=(6, 3.5))
+    ax.bar(NAMES, counts, color="#4c78a8")
+    for i, c in enumerate(counts):
+        ax.text(i, c, str(c), ha="center", va="bottom")
+    ax.set_title("Frames per action in the dataset")
+    plt.setp(ax.get_xticklabels(), rotation=25, ha="right")
+    fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
 
 
-def analyze_sequence_predictions(model_path="models/best_model.pth"):
-    """Analizza le predizioni su sequenze temporali"""
-    if not os.path.exists(model_path):
-        print("Modello non trovato. Esegui prima il training.")
-        return
+def plot_examples(paths, labels, path, per_class=4):
+    rng = np.random.RandomState(0)
+    fig, axes = plt.subplots(config.NUM_CLASSES, per_class,
+                             figsize=(2.3 * per_class, 2.3 * config.NUM_CLASSES))
+    for c in range(config.NUM_CLASSES):
+        idx = rng.choice(np.where(np.array(labels) == c)[0], per_class, replace=False)
+        for k, i in enumerate(sorted(idx)):
+            ax = axes[c, k]
+            ax.imshow(Image.open(paths[i]).convert("RGB")); ax.axis("off")
+            if k == 0:
+                ax.set_title(NAMES[c], loc="left", fontsize=9)
+    fig.tight_layout(); fig.savefig(path, dpi=110); plt.close(fig)
 
-    print("Analizzando predizioni su sequenze...")
 
-    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+def plot_timeline(y_true, y_pred, path, n=200):
+    fig, ax = plt.subplots(2, 1, figsize=(10, 3), sharex=True)
+    for a, y, t in zip(ax, (y_true[:n], y_pred[:n]), ("actual", "predicted")):
+        a.imshow(np.array(y)[None], aspect="auto", cmap="tab10", vmin=0, vmax=9)
+        a.set_yticks([]); a.set_ylabel(t)
+    ax[1].set_xlabel(f"first {n} test frames (colour = action)")
+    fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
 
-    # Carica modello
-    model = MCOCActionPredictor(
-        feature_dim=Config.FEATURE_DIM,
-        hidden_size=Config.HIDDEN_SIZE,
-        num_classes=Config.NUM_CLASSES,
-        dropout_rate=Config.DROPOUT_RATE
-    ).to(device)
 
-    checkpoint = torch.load(model_path, map_location=device)
-    model.load_state_dict(checkpoint['model_state_dict'])
-    model.eval()
-
-    # Prepara dati
-    transform = transforms.Compose([
-        transforms.Resize((Config.IMAGE_SIZE, Config.IMAGE_SIZE)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[
-                             0.229, 0.224, 0.225])
-    ])
-
-    # Carica file
-    all_files = []
-    for filename in os.listdir(Config.DATA_DIR):
-        if filename.endswith('.png'):
-            file_path = os.path.join(Config.DATA_DIR, filename)
-            all_files.append(file_path)
-
-    all_files.sort(key=lambda x: int(
-        re.search(r'(\d+)', os.path.basename(x)).group(1)))
-
-    # Testa su una sequenza lunga
-    test_files = all_files[-100:]  # Ultimi 100 frame
-    test_dataset = MCOCDataset(test_files, Config.SEQUENCE_LENGTH, transform)
-    test_loader = DataLoader(test_dataset, batch_size=1, shuffle=False)
-
-    predictions = []
-    confidences = []
-
-    with torch.no_grad():
-        for batch in test_loader:
-            images = batch['images'].to(device)
-            outputs = model(images)
-            probabilities = torch.softmax(outputs, dim=1)
-
-            pred = torch.argmax(outputs, 1).item()
-            conf = torch.max(probabilities, 1)[0].item()
-
-            predictions.append(pred)
-            confidences.append(conf)
-
-    # Plot sequenza temporale
-    plt.figure(figsize=(15, 8))
-
-    plt.subplot(2, 1, 1)
-    plt.plot(predictions, 'b-', label='Predicted Action')
-    plt.title('Predizioni Temporali')
-    plt.ylabel('Action Class')
-    plt.legend()
-    plt.grid(True)
-
-    plt.subplot(2, 1, 2)
-    plt.plot(confidences, 'r-', label='Confidence')
-    plt.title('Confidence nel Tempo')
-    plt.xlabel('Frame Sequence')
-    plt.ylabel('Confidence')
-    plt.legend()
-    plt.grid(True)
-
-    plt.tight_layout()
-    plt.savefig('results/temporal_predictions.png')
-    plt.close()
-
-    print(f"Analisi temporale completata. Predizioni salvate in results/temporal_predictions.png")
+def plot_history(history, path):
+    e = [h["epoch"] for h in history]
+    fig, ax = plt.subplots(1, 2, figsize=(9, 3.2))
+    ax[0].plot(e, [h["train_loss"] for h in history]); ax[0].set_title("Train loss")
+    ax[1].plot(e, [h["accuracy"] for h in history], label="val accuracy")
+    ax[1].plot(e, [h["macro_f1"] for h in history], label="val macro-F1")
+    ax[1].legend(); ax[1].set_title("Validation (free-running)")
+    for a in ax: a.set_xlabel("epoch")
+    fig.tight_layout(); fig.savefig(path, dpi=130); plt.close(fig)
 
 
 def main():
-    print("=== MCOC Model Testing ===\n")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default=os.path.join(config.MODEL_SAVE_DIR, "best_model.pth"))
+    ap.add_argument("--results", default=os.path.join(config.RESULTS_DIR, "results_frames_only.json"),
+                    help="training results json (for the training-curve figure)")
+    a = ap.parse_args()
 
-    # 1. Analizza distribuzione dati
-    print("1. Analisi distribuzione dati...")
-    analyze_data_distribution()
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    ckpt = torch.load(a.model, map_location=device)
+    model = ActionPredictor.from_checkpoint(ckpt).to(device)
+    T = ckpt["config"]["SEQUENCE_LENGTH"]
 
-    # 2. Test performance modello
-    print("\n2. Test performance modello...")
-    results = test_model_performance()
+    ensure_dataset()
+    paths, labels = list_frames()
+    feats = extract_features(paths, config.IMAGE_SIZE, device, config.CACHE_DIR)
+    _, _, (s, e) = chrono_split(len(paths), config.TRAIN_FRAC, config.VAL_FRAC)
+    y_true = np.array(labels[s + T - 1:e])
+    y_pred = predict_free_running(model, feats, s, e, T, device)
+    rep = full_report(y_true, y_pred)
 
-    # 3. Analisi sequenze temporali
-    print("\n3. Analisi predizioni temporali...")
-    analyze_sequence_predictions()
+    print(f"Test accuracy {rep['accuracy']:.3f} | macro-F1 {rep['macro_f1']:.3f}")
+    for n in NAMES:
+        r = rep["report"][n]
+        print(f"  {n:15s} P {r['precision']:.2f} R {r['recall']:.2f} F1 {r['f1-score']:.2f} (n={int(r['support'])})")
 
-    print("\n=== Test completato! ===")
-    print("Risultati salvati in:")
-    print("- results/data_distribution.png")
-    print("- results/test_confusion_matrix.png")
-    print("- results/temporal_predictions.png")
+    out = config.RESULTS_DIR
+    os.makedirs(out, exist_ok=True)
+    plot_confusion(rep["confusion_matrix"], os.path.join(out, "confusion_matrix.png"))
+    plot_distribution(labels, os.path.join(out, "class_distribution.png"))
+    plot_examples(paths, labels, os.path.join(out, "example_frames.png"))
+    plot_timeline(y_true, y_pred, os.path.join(out, "predictions_timeline.png"))
+    if os.path.exists(a.results):
+        plot_history(json.load(open(a.results))["history"], os.path.join(out, "training_curves.png"))
+    with open(os.path.join(out, "test_report.json"), "w") as f:
+        json.dump(rep, f, indent=2)
+    print(f"Figures saved in {out}")
 
 
 if __name__ == "__main__":

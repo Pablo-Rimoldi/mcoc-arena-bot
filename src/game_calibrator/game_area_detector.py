@@ -46,8 +46,8 @@ class GameAreaDetector:
         final_h = h - top_crop_pixels - config.BOTTOM_MARGIN
         return (final_x, final_y, final_w, final_h)
 
-    def calibrate(self, screenshot: np.ndarray, output_dir: Path) -> bool:
-        """Calibrate by finding the main red rectangle and save a preview."""
+    def calibrate(self, screenshot: np.ndarray, output_dir: Optional[Path] = None) -> bool:
+        """Calibrate by finding the main red rectangle; optionally save a preview."""
         print("Calibrating game area by finding the main red rectangle...")
 
         region = self.find_main_red_rectangle(screenshot)
@@ -59,6 +59,9 @@ class GameAreaDetector:
                 f"Calibration successful! Game area defined at: {self.game_region}")
 
             try:
+                if output_dir is None:
+                    return True
+                output_dir = Path(output_dir)
                 x, y, w, h = self.game_region
                 preview_image = screenshot[y:y+h, x:x+w]
 

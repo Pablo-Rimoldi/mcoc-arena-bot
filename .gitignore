@@ -209,3 +209,7 @@ __marimo__/
 assets/data
 kaggle.json
 scripts/assets/data/raw
+
+# Project
+models/cache/
+assets/data/

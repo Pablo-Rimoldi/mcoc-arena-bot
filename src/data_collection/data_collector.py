@@ -95,16 +95,14 @@ class MCOCDataCollector:
                     if self._is_in_fight_area(screenshot):
                         action = self.input_handler.get_current_action()
 
-                        # Salta il salvataggio se l'azione è 'idle'
-                        if action == 'idle':
-                            continue
-
-                        screenshot_resized = self._resize_to_fixed(
-                            screenshot, 224)
-                        filename = self.file_manager.generate_filename(
-                            action=action)
-                        self.file_manager.save_image(
-                            screenshot_resized, filename)
+                        # Frames with no key pressed ('idle') are not saved
+                        if action != 'idle':
+                            screenshot_resized = self._resize_to_fixed(
+                                screenshot, 224)
+                            filename = self.file_manager.generate_filename(
+                                action=action)
+                            self.file_manager.save_image(
+                                screenshot_resized, filename)
 
                 except Exception as e:
                     print(f"Error in capture loop: {e}")
@@ -154,7 +152,7 @@ if __name__ == "__main__":
 
     collector = None
     try:
-        collector = MCOCDataCollector(output_dir="mcoc_data")
+        collector = MCOCDataCollector()
 
         if not collector.detector or not collector.detector.is_calibrated:
             print("Could not initialize collector properly. Exiting.")
