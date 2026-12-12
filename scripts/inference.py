@@ -117,6 +117,10 @@ def main():
                     help="Seconds to wait so you can focus the game window")
     a = ap.parse_args()
     player = RealTimePlayer(a.model, a.fps, a.press_ms, a.min_conf, a.dry_run)
+    if player.input is not None:
+        ok = player.input.focus_window("Champions")
+        print("Game window focused." if ok else
+              "Could not find a window titled 'Champions': click on the game yourself.")
     time.sleep(a.delay)
     player.run()
 
