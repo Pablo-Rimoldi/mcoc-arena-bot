@@ -39,12 +39,15 @@ Test set: last 15% of the recording, 832 windows, 5-seed ensemble.
 |---|---|---|
 | always the most frequent class | 0.38 | |
 | first version (MobileNetV2 + GRU) | 0.52 | 0.37 |
-| **current model** | **0.61** | **0.51** |
+| DINOv2 + CLIP ensemble (`best_model.pth`) | 0.61 | 0.51 |
+| **DINOv2 only ensemble (`dinov2_only.pth`, default for playing)** | **0.67** | **0.57** |
 
 <p>
 <img src="results/confusion_matrix.png" width="48%">
 <img src="results/predictions_timeline.png" width="48%">
 </p>
+
+The two models are statistically tied: over four chronological splits (2-seed ensembles) DINOv2-only averages 0.58 accuracy / 0.51 F1 and DINOv2 + CLIP 0.59 / 0.49. The DINOv2-only one needs about 0.12 s per frame instead of 0.28 s, so it is the default for real-time play. Its 0.67 above is the single test split and is optimistic.
 
 Light attack and parry work reasonably well; medium and evade are right about half the time; special has only 78 frames in the whole dataset, so its score is mostly noise.
 
@@ -67,7 +70,8 @@ If the bot only acts when it is confident, accuracy goes up:
 - The test set is small. Differences under about 0.03 are noise, and some choices were compared with test numbers visible, so 0.61 is a bit optimistic.
 - The labels are a human holding keys; the bot taps them. Real behaviour may differ.
 - There is no "do nothing" class, because idle frames were never recorded.
-- Speed: about 0.45 s per frame on a busy 8-core CPU, against the 0.25 s needed at 4 FPS. Fine on a GPU; on CPU lower `--fps` or keep only DINOv2 in `ENCODERS`.
+- Speed: the default DINOv2-only model runs at 4 FPS on an 8-core CPU; `best_model.pth` (with CLIP) is about twice as slow.
+- In the live game the model over-predicts evade, spams the special and presses things between fights (no idle class). `inference.py` has `--bias`, `--special_cooldown` and `--log` to work around this; recording non-fight frames (`scripts/collect_idle.py`) is the real fix.
 
 ## Experiments
 
@@ -82,6 +86,7 @@ Everything was tried with the same split and free-running evaluation. Code and l
 | Kev-0.8B and "Jev-like" decision models | Text-only, 3–5 s per frame on CPU, 0.07 zero-shot accuracy |
 | GameScaling-0.8B vision tower | 0.61 / 0.53, within noise, dependency conflicts |
 | Using action history and combos | Inconclusive; with the true history combos add only about 2 points |
+| Predict the action 1 frame ahead to hide latency | Much worse (F1 0.51 → 0.35); dropped |
 
 Next steps: more data (especially special, medium and idle frames), fine-tuning on a GPU, and a decision layer that uses known combos such as M, L, L, L, M.
 
@@ -93,7 +98,7 @@ pip install -r requirements.txt
 python scripts/train.py                      # extract features once (~15 min on CPU), train the ensemble
 python scripts/test_model.py                 # test metrics and figures in results/
 python scripts/inference.py --dry-run        # show predictions without pressing keys
-python scripts/inference.py --min_conf 0.5   # play, skipping low-confidence ticks (3 s to focus the game)
+python scripts/inference.py --min_conf 0.5   # play, skipping low-confidence ticks (focuses the game window first)
 ```
 
 If `assets/data/raw/` is empty, `train.py` downloads the dataset from [Hugging Face](https://huggingface.co/datasets/Pablo276/mcoc_labeled_images). To record your own: `python scripts/collect_data.py --seconds 600`, play with W / A / S / D / SPACE, then retrain. Settings are all in `config/settings.py`.

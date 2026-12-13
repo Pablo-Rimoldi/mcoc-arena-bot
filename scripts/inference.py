@@ -132,7 +132,8 @@ class RealTimePlayer:
 
 def main():
     ap = argparse.ArgumentParser(description="Real-time MCOC player")
-    ap.add_argument("--model", default=os.path.join(config.MODEL_SAVE_DIR, "best_model.pth"))
+    ap.add_argument("--model", default=os.path.join(config.MODEL_SAVE_DIR, "dinov2_only.pth"),
+                    help="dinov2_only.pth (fast, default) or best_model.pth (DINOv2+CLIP, ~2x slower)")
     ap.add_argument("--fps", type=int, default=config.FPS)
     ap.add_argument("--press_ms", type=int, default=80)
     ap.add_argument("--min_conf", type=float, default=0.0,
