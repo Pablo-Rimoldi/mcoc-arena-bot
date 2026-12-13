@@ -51,7 +51,7 @@ def window_logits(model, x, start, end, seq_len):
     return torch.cat([model(x[idx[i:i + 256]]) for i in range(0, len(idx), 256)])
 
 
-def train_member(seed, x, labels, tr, va, T, epochs, weights):
+def train_member(seed, x, labels, tr, va, T, epochs, weights, verbose=False):
     set_seed(seed)
     dl = DataLoader(WindowDataset(x, labels, *tr, T), batch_size=config.BATCH_SIZE, shuffle=True)
     model = ActionPredictor(backbone_dim=x.shape[1])
@@ -69,6 +69,9 @@ def train_member(seed, x, labels, tr, va, T, epochs, weights):
             loss.backward()
             opt.step()
         f1 = metrics(y_val, window_logits(model, x, *va, T).argmax(1).numpy())['macro_f1']
+        if verbose:
+            print(f"    seed {seed} epoch {ep:2d}/{epochs} loss {loss.item():.3f} "
+                  f"val F1 {f1:.3f} (best {max(best, f1):.3f})", flush=True)
         sched.step(-f1)
         if f1 > best:
             best, bad = f1, 0
@@ -88,6 +91,11 @@ def main():
     ap.add_argument('--epochs', type=int, default=config.NUM_EPOCHS)
     ap.add_argument('--out', default=os.path.join(config.MODEL_SAVE_DIR, 'best_model.pth'))
     ap.add_argument('--no-cache', action='store_true')
+    ap.add_argument('--encoders', default=None,
+                    help="comma list from config.ENCODERS to use, e.g. dinov2s (faster inference)")
+    ap.add_argument('--horizon', type=int, default=0,
+                    help="predict the action h frames after the window (latency compensation)")
+    ap.add_argument('--verbose', '-v', action='store_true', help='print every epoch')
     args = ap.parse_args()
 
     torch.set_num_threads(int(os.environ.get('MCOC_THREADS', os.cpu_count() or 4)))
@@ -100,6 +108,27 @@ def main():
     print(f"{len(paths)} frames | class counts: "
           f"{np.bincount(labels, minlength=config.NUM_CLASSES).tolist()}")
     x = extract_features(paths, device, use_cache=not args.no_cache)
+    if args.encoders:
+        from src.ml.encoders import _SPECS
+        names, full = args.encoders.split(','), list(config.ENCODERS)
+        per = config.POOL_GRID ** 2 + 1
+        cols, off = [], 0
+        for n in full:                       # slice the cached features of the chosen encoders
+            width = _SPECS[n][3] * per
+            if n in names:
+                cols.append(x[:, off:off + width])
+            off += width
+        x = torch.cat(cols, 1)
+        cls = type(config)
+        cls.ENCODERS = tuple(n for n in full if n in names)
+        cls.BACKBONE_DIM = sum(_SPECS[n][3] for n in cls.ENCODERS) * per * (2 if config.USE_MOTION else 1)
+        print(f"encoders {cls.ENCODERS} -> {x.shape[1]} features per frame")
+    if args.horizon:
+        h = args.horizon
+        labels = list(labels[h:]) + [labels[-1]] * h   # label of frame t+h for window ending at t
+        x, paths = x[:len(labels) - h], paths[:len(labels) - h]
+        labels = labels[:len(paths)]
+        print(f"horizon {h}: predicting {h} frame(s) ahead")
     if config.USE_MOTION:
         x = add_motion(x)
     tr, va, te = chrono_split(len(paths), config.TRAIN_FRAC, config.VAL_FRAC)
@@ -113,7 +142,8 @@ def main():
 
     members, seeds = [], [config.SEED + i for i in range(args.seeds)]
     for s in seeds:
-        members.append(train_member(s, x, labels, tr, va, T, args.epochs, weights))
+        members.append(train_member(s, x, labels, tr, va, T, args.epochs, weights,
+                                    verbose=args.verbose))
 
     val_l = torch.stack([window_logits(m, x, *va, T) for m in members])
     ens_val = val_l.mean(0)
@@ -151,7 +181,10 @@ def main():
         'config': ckpt_cfg, 'seeds': seeds,
         'test': {'accuracy': rep['accuracy'], 'macro_f1': rep['macro_f1']},
     }, args.out)
-    with open(os.path.join(config.RESULTS_DIR, 'results.json'), 'w') as f:
+    default_out = os.path.join(config.MODEL_SAVE_DIR, 'best_model.pth')
+    res_path = (os.path.join(config.RESULTS_DIR, 'results.json') if args.out == default_out
+                else os.path.splitext(args.out)[0] + '_results.json')
+    with open(res_path, 'w') as f:
         json.dump({'test': rep, 'single_seeds': per_seed, 'temperature': temp,
                    'calibration_raw': cal_raw, 'calibration_temperature': cal_t,
                    'coverage': cov, 'val_macro_f1_single':
