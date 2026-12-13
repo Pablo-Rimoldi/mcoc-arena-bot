@@ -86,6 +86,7 @@ Everything was tried with the same split and free-running evaluation. Code and l
 | Kev-0.8B and "Jev-like" decision models | Text-only, 3–5 s per frame on CPU, 0.07 zero-shot accuracy |
 | GameScaling-0.8B vision tower | 0.61 / 0.53, within noise, dependency conflicts |
 | Using action history and combos | Inconclusive; with the true history combos add only about 2 points |
+| Window length 5 / 10 / 15 frames (DINOv2-only, 4 splits) | 5 is worse (F1 0.46); 10 and 15 are the same (0.505 / 0.503). Kept 10 |
 | Predict the action 1 frame ahead to hide latency | Much worse (F1 0.51 → 0.35); dropped |
 
 Next steps: more data (especially special, medium and idle frames), fine-tuning on a GPU, and a decision layer that uses known combos such as M, L, L, L, M.
