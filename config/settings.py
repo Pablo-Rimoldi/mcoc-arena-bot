@@ -32,6 +32,7 @@ class Config:
     SIDE_MARGIN = 3
     BOTTOM_MARGIN = 3
     TEMPLATE_IMAGE_PATH: str = _p('assets', 'config', 'pause.png')
+    FRAME_TIMES_PATH: str = _p('config', 'frame_times.csv')
     TEMPLATE_MATCH_THRESHOLD: float = 0.85
 
     # ---- Labels: key pressed -> class index -------------------------------

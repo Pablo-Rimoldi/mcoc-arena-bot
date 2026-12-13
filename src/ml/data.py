@@ -1,9 +1,11 @@
 """Dataset discovery, download, chronological split and window building."""
+import csv
 import os
 import re
 import zipfile
 from typing import List, Tuple
 
+import numpy as np
 import torch
 from torch.utils.data import Dataset
 
@@ -45,6 +47,32 @@ def list_frames(data_dir: str = config.DATA_DIR) -> Tuple[List[str], List[int]]:
                           config.LABEL_MAPPING[m.group(2)]))
     items.sort()
     return [p for _, p, _ in items], [l for _, _, l in items]
+
+
+def capture_times(paths: List[str]) -> np.ndarray:
+    """Capture time (s) of each frame. Read from config/frame_times.csv, because a
+    downloaded dataset has lost the file times; new recordings use the file time."""
+    table = {}
+    if os.path.exists(config.FRAME_TIMES_PATH):
+        with open(config.FRAME_TIMES_PATH, newline='') as f:
+            table = {r['file']: float(r['captured']) for r in csv.DictReader(f)}
+    times = np.array([table.get(os.path.basename(p)) or os.path.getmtime(p) for p in paths])
+    if np.any(np.diff(times) < 0):
+        raise ValueError('frame times are not in recording order')
+    return times
+
+
+def ahead_labels(labels: List[int], times: np.ndarray, seconds: float, splits,
+                 tol: float = 0.125) -> np.ndarray:
+    """Label each frame with the key recorded `seconds` later (+-tol), inside the
+    same split. -1 where there is no such frame."""
+    out = np.full(len(labels), -1)
+    for start, end in splits:
+        for t in range(start, end):
+            err = np.abs(times[t + 1:min(t + 20, end)] - times[t] - seconds)
+            if len(err) and err.min() <= tol:
+                out[t] = labels[t + 1 + int(err.argmin())]
+    return out
 
 
 def chrono_split(n: int, train_frac: float, val_frac: float):

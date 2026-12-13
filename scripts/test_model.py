@@ -20,7 +20,8 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 
 from config.settings import config  # noqa: E402
-from src.ml.data import chrono_split, ensure_dataset, list_frames, window_indices  # noqa: E402
+from src.ml.data import (ahead_labels, capture_times, chrono_split,  # noqa: E402
+                         ensure_dataset, list_frames, window_indices)
 from src.ml.encoders import add_motion, extract_features  # noqa: E402
 from src.ml.evaluate import calibration_report, coverage_table, full_report  # noqa: E402
 from src.ml.model import EnsemblePredictor  # noqa: E402
@@ -117,8 +118,12 @@ def main():
     if ckpt["config"]["USE_MOTION"]:
         x = add_motion(x)
     _, _, (s, e) = chrono_split(len(paths), config.TRAIN_FRAC, config.VAL_FRAC)
-    y_true = np.array(labels[s + T - 1:e])
-    idx = window_indices(s, e, T)
+    target = np.asarray(labels)
+    if ckpt.get("ahead"):   # the model predicts the key pressed `ahead` seconds later
+        target = ahead_labels(labels, capture_times(paths), ckpt["ahead"], [(s, e)])
+    y_true = target[s + T - 1:e]
+    idx = window_indices(s, e, T)[torch.from_numpy(y_true >= 0)]
+    y_true = y_true[y_true >= 0]
     with torch.no_grad():
         probs = torch.cat([model(x[idx[i:i + 256]]) for i in range(0, len(idx), 256)]).numpy()
     y_pred = probs.argmax(1)
