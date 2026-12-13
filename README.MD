@@ -87,7 +87,7 @@ Everything was tried with the same split and free-running evaluation. Code and l
 | GameScaling-0.8B vision tower | 0.61 / 0.53, within noise, dependency conflicts |
 | Using action history and combos | Inconclusive; with the true history combos add only about 2 points |
 | Window length 5 / 10 / 15 frames (DINOv2-only, 4 splits) | 5 is worse (F1 0.46); 10 and 15 are the same (0.505 / 0.503). Kept 10 |
-| Predict the action 1 frame ahead to hide latency | Much worse (F1 0.51 → 0.35); dropped |
+| Predict the action 1–3 frames ahead to hide latency | Much worse and it keeps falling: DINOv2-only F1 0.57 → 0.37 / 0.34 / 0.28 for 1 / 2 / 3 frames ahead (accuracy 0.67 → 0.47 / 0.42 / 0.36); dropped |
 
 Next steps: more data (especially special, medium and idle frames), fine-tuning on a GPU, and a decision layer that uses known combos such as M, L, L, L, M.
 
